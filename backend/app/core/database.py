@@ -6,7 +6,11 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
-connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
+connect_args = (
+    {"check_same_thread": False}
+    if settings.DATABASE_URL.startswith("sqlite")
+    else {"connect_timeout": 5}
+)
 
 engine = create_engine(
     settings.DATABASE_URL,
