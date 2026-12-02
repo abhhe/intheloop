@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Build outputs
+.next/
+frontend/.next/
+frontend/out/
+dist/
+build/
+
+# Environment variables & secrets
+.env
+.env.local
+.env.*.local
+backend/.env
+
+# Python / Backend
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+*.db
+*.sqlite3
+backend/uploads/
+
+# Logs & OS files
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vercel
