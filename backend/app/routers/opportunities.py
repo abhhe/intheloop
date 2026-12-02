@@ -16,14 +16,26 @@ router = APIRouter(prefix="/api/v1/opportunities", tags=["Opportunities"])
 
 @router.get("", response_model=list[OpportunityOut])
 def list_opportunities(
+    q: str | None = Query(default=None),
     opportunity_type: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-):
+) -> list[OpportunityOut]:
     query = db.query(Opportunity)
     if opportunity_type and opportunity_type.lower() != "all":
         query = query.filter(Opportunity.opportunity_type == opportunity_type.lower())
     opportunities = query.order_by(Opportunity.id.asc()).all()
+
+    if q and q.strip():
+        needle = q.strip().lower()
+        opportunities = [
+            o
+            for o in opportunities
+            if needle in o.title.lower()
+            or needle in o.organization.lower()
+            or needle in o.location.lower()
+            or needle in (o.eligibility_summary or "").lower()
+        ]
 
     user_apps = {
         app_row.opportunity_id: app_row

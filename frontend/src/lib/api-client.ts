@@ -27,6 +27,7 @@ import type {
   RoadmapMilestone,
   User,
 } from "@/types/careeros";
+import { handleDemoRequest, isDemoModeEnabled } from "@/lib/demo-fallback";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const TOKEN_STORAGE_KEY = "careeros_access_token";
@@ -54,6 +55,14 @@ export function setStoredToken(token: string | null): void {
 }
 
 async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  if (isDemoModeEnabled()) {
+    return handleDemoRequest<T>(
+      path,
+      options.method || "GET",
+      typeof options.body === "string" ? options.body : undefined
+    );
+  }
+
   const token = getStoredToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -246,12 +255,16 @@ export const learnApi = {
 };
 
 export const opportunitiesApi = {
-  list(opportunityType?: string) {
-    const query =
-      opportunityType && opportunityType !== "all"
-        ? `?opportunity_type=${encodeURIComponent(opportunityType)}`
-        : "";
-    return apiRequest<OpportunityItem[]>(`/api/v1/opportunities${query}`);
+  list(opportunityType?: string, q?: string) {
+    const search = new URLSearchParams();
+    if (opportunityType && opportunityType !== "all") {
+      search.set("opportunity_type", opportunityType);
+    }
+    if (q && q.trim()) {
+      search.set("q", q.trim());
+    }
+    const qs = search.toString();
+    return apiRequest<OpportunityItem[]>(`/api/v1/opportunities${qs ? `?${qs}` : ""}`);
   },
   updateStatus(
     opportunityId: number,

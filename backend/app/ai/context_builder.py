@@ -1,5 +1,5 @@
 import json
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models.entities import (
     CareerGoal,
@@ -18,7 +18,7 @@ from app.models.entities import (
     StudentSkill,
     User,
 )
-from app.routers.discover import ROLE_COMPETENCY_CATALOG
+from app.services.matching_service import compute_skill_match, find_role_entry
 
 
 def build_student_context(db: Session, user: User) -> dict:
@@ -28,7 +28,12 @@ def build_student_context(db: Session, user: User) -> dict:
     """
     profile = db.query(StudentProfile).filter(StudentProfile.user_id == user.id).first()
     education = db.query(EducationDetail).filter(EducationDetail.user_id == user.id).all()
-    student_skills = db.query(StudentSkill).filter(StudentSkill.user_id == user.id).all()
+    student_skills = (
+        db.query(StudentSkill)
+        .options(joinedload(StudentSkill.skill))
+        .filter(StudentSkill.user_id == user.id)
+        .all()
+    )
     interests = (
         db.query(CareerInterest)
         .filter(CareerInterest.user_id == user.id)
@@ -54,11 +59,8 @@ def build_student_context(db: Session, user: User) -> dict:
 
     # Skill gaps for active goal (or default first role)
     target_role = active_goal.target_role if active_goal else None
-    role_entry = next(
-        (e for e in ROLE_COMPETENCY_CATALOG if target_role and e["role"].lower() == target_role.lower()),
-        ROLE_COMPETENCY_CATALOG[0],
-    )
-    missing_skills = [s for s in role_entry["required_skills"] if s.lower() not in skill_lower_set]
+    role_entry = find_role_entry(target_role)
+    _, missing_skills, _ = compute_skill_match(role_entry["required_skills"], skill_lower_set)
 
     # Roadmaps & milestones
     roadmaps = db.query(Roadmap).filter(Roadmap.user_id == user.id).all()

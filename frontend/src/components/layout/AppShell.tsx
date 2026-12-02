@@ -44,7 +44,7 @@ const accountNav = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, profile, loading, logout } = useAuth();
+  const { user, profile, loading, demoMode, logout, exitDemoMode } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
@@ -52,6 +52,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       router.replace("/login");
     }
   }, [loading, user, router]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
 
   const handleLogout = async () => {
     await logout();
@@ -71,7 +80,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const renderNavLinks = (onNavigate?: () => void) => (
     <div className="flex flex-1 flex-col justify-between gap-6 overflow-y-auto px-3 py-4">
       <nav aria-label="CareerOS Modules" className="space-y-1">
-        <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
           Workspace
         </p>
         {primaryNav.map((item) => {
@@ -84,15 +93,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               key={item.href}
               href={item.href}
+              aria-current={isActive ? "page" : undefined}
               onClick={onNavigate}
-              className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+              className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 ${
                 isActive
                   ? "bg-indigo-50 text-indigo-700"
                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               }`}
             >
               <Icon
-                className={`h-4 w-4 shrink-0 ${isActive ? "text-indigo-600" : "text-slate-400"}`}
+                className={`h-4 w-4 shrink-0 ${isActive ? "text-indigo-600" : "text-slate-500"}`}
                 aria-hidden="true"
               />
               <span className="truncate">{item.label}</span>
@@ -102,7 +112,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       <div className="space-y-1 border-t border-slate-200 pt-4">
-        <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
           Account
         </p>
         {accountNav.map((item) => {
@@ -112,15 +122,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               key={item.href}
               href={item.href}
+              aria-current={isActive ? "page" : undefined}
               onClick={onNavigate}
-              className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+              className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 ${
                 isActive
                   ? "bg-indigo-50 text-indigo-700"
                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               }`}
             >
               <Icon
-                className={`h-4 w-4 shrink-0 ${isActive ? "text-indigo-600" : "text-slate-400"}`}
+                className={`h-4 w-4 shrink-0 ${isActive ? "text-indigo-600" : "text-slate-500"}`}
                 aria-hidden="true"
               />
               <span className="truncate">{item.label}</span>
@@ -141,6 +152,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex bg-slate-50">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-indigo-600 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
+      >
+        Skip to main content
+      </a>
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-slate-200 bg-white">
         <div className="flex h-16 items-center border-b border-slate-200 px-5">
@@ -226,7 +243,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 max-w-7xl w-full mx-auto">
+        <main id="main-content" className="flex-1 px-4 py-6 sm:px-6 lg:px-8 max-w-7xl w-full mx-auto">
+          {demoMode && (
+            <div
+              role="status"
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs sm:text-sm text-amber-950"
+            >
+              <span>
+                <strong>Offline Demo Mode:</strong> Showing local demonstration data for all eight
+                modules (backend not required).
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  exitDemoMode();
+                  router.push("/login");
+                }}
+                className="rounded-lg border border-amber-300 bg-white px-3 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100 cursor-pointer"
+              >
+                Exit Demo Mode
+              </button>
+            </div>
+          )}
           {children}
         </main>
       </div>

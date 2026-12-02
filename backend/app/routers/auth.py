@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.rate_limit import auth_rate_limiter
 from app.core.security import (
     create_access_token,
     get_current_user,
@@ -28,7 +29,12 @@ from app.services.profile_service import log_activity
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 
 
-@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=AuthResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(auth_rate_limiter)],
+)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     normalized_email = payload.email.strip().lower()
     existing = db.query(User).filter(User.email == normalized_email).first()
@@ -57,7 +63,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     return AuthResponse(access_token=token, user=UserOut.model_validate(user))
 
 
-@router.post("/login", response_model=AuthResponse)
+@router.post("/login", response_model=AuthResponse, dependencies=[Depends(auth_rate_limiter)])
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     normalized_email = payload.email.strip().lower()
     user = db.query(User).filter(User.email == normalized_email).first()
@@ -91,7 +97,7 @@ def get_me(current_user: User = Depends(get_current_user)):
     return UserOut.model_validate(current_user)
 
 
-@router.post("/forgot-password", response_model=MessageResponse)
+@router.post("/forgot-password", response_model=MessageResponse, dependencies=[Depends(auth_rate_limiter)])
 def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     settings = get_settings()
     normalized_email = payload.email.strip().lower()

@@ -1,5 +1,5 @@
 import json
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models.entities import (
     CareerGoal,
@@ -133,7 +133,12 @@ def build_full_profile(db: Session, user: User) -> FullProfileOut:
         .order_by(EducationDetail.is_primary.desc(), EducationDetail.id.asc())
         .all()
     )
-    student_skills = db.query(StudentSkill).filter(StudentSkill.user_id == user.id).all()
+    student_skills = (
+        db.query(StudentSkill)
+        .options(joinedload(StudentSkill.skill))
+        .filter(StudentSkill.user_id == user.id)
+        .all()
+    )
     interests = (
         db.query(CareerInterest)
         .filter(CareerInterest.user_id == user.id)

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ExternalLink, Info, Trophy } from "lucide-react";
+import { ExternalLink, Info, Search, Trophy } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { ModuleHeader } from "@/components/layout/ModuleHeader";
 import { opportunitiesApi } from "@/lib/api-client";
@@ -13,15 +13,16 @@ import { EmptyState, ErrorBanner, LoadingState } from "@/components/ui/States";
 
 export default function OpportunitiesPage() {
   const [filter, setFilter] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
   const [items, setItems] = useState<OpportunityItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
 
-  const loadOpportunities = async (typeFilter: string) => {
+  const loadOpportunities = async (typeFilter: string, q?: string) => {
     setError(null);
     try {
-      const data = await opportunitiesApi.list(typeFilter);
+      const data = await opportunitiesApi.list(typeFilter, q);
       setItems(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load opportunities.");
@@ -33,7 +34,7 @@ export default function OpportunitiesPage() {
   useEffect(() => {
     let active = true;
     opportunitiesApi
-      .list(filter)
+      .list(filter, searchQuery)
       .then((data) => {
         if (active) setItems(data);
       })
@@ -48,7 +49,7 @@ export default function OpportunitiesPage() {
     return () => {
       active = false;
     };
-  }, [filter]);
+  }, [filter, searchQuery]);
 
   const handleToggleSave = async (opp: OpportunityItem) => {
     setUpdatingId(opp.id);
@@ -97,25 +98,39 @@ export default function OpportunitiesPage() {
           </span>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {[
-            { label: "All", value: "all" },
-            { label: "Hackathons", value: "hackathon" },
-            { label: "Internships", value: "internship" },
-          ].map((tab) => (
-            <button
-              key={tab.value}
-              type="button"
-              onClick={() => setFilter(tab.value)}
-              className={`rounded-full border px-3.5 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
-                filter === tab.value
-                  ? "border-indigo-600 bg-indigo-50 text-indigo-700"
-                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
+            {[
+              { label: "All", value: "all" },
+              { label: "Hackathons", value: "hackathon" },
+              { label: "Internships", value: "internship" },
+            ].map((tab) => (
+              <button
+                key={tab.value}
+                type="button"
+                onClick={() => setFilter(tab.value)}
+                className={`rounded-full border px-3.5 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
+                  filter === tab.value
+                    ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative sm:w-72">
+            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5" aria-hidden="true" />
+            <input
+              type="text"
+              aria-label="Search opportunities by title, organization, or location"
+              placeholder="Search opportunities..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
         </div>
 
         {loading && <LoadingState label="Loading opportunities..." />}

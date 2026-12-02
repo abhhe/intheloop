@@ -1,10 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.entities import Roadmap, RoadmapMilestone, StudentSkill, User
-from app.routers.discover import ROLE_COMPETENCY_CATALOG
 from app.schemas.modules import (
     MilestoneCreate,
     MilestoneUpdate,
@@ -12,6 +11,7 @@ from app.schemas.modules import (
     RoadmapMilestoneOut,
     RoadmapOut,
 )
+from app.services.matching_service import find_role_entry
 from app.services.profile_service import log_activity
 
 router = APIRouter(prefix="/api/v1/roadmap", tags=["Roadmap"])
@@ -38,9 +38,10 @@ def _serialize_roadmap(roadmap: Roadmap) -> RoadmapOut:
 def list_roadmaps(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-):
+) -> list[RoadmapOut]:
     rows = (
         db.query(Roadmap)
+        .options(selectinload(Roadmap.milestones))
         .filter(Roadmap.user_id == current_user.id)
         .order_by(Roadmap.created_at.desc())
         .all()
@@ -66,18 +67,14 @@ def create_roadmap(
     if payload.seed_from_skill_gaps:
         student_skills = {
             ss.skill.name.lower()
-            for ss in db.query(StudentSkill).filter(StudentSkill.user_id == current_user.id).all()
+            for ss in db.query(StudentSkill)
+            .options(joinedload(StudentSkill.skill))
+            .filter(StudentSkill.user_id == current_user.id)
+            .all()
             if ss.skill is not None
         }
-        matched_entry = next(
-            (e for e in ROLE_COMPETENCY_CATALOG if e["role"].lower() == payload.target_role.strip().lower()),
-            None,
-        )
-        missing = (
-            [s for s in matched_entry["required_skills"] if s.lower() not in student_skills]
-            if matched_entry
-            else []
-        )
+        matched_entry = find_role_entry(payload.target_role)
+        missing = [s for s in matched_entry["required_skills"] if s.lower() not in student_skills]
 
         starter_titles: list[tuple[str, str]] = []
         for idx, skill in enumerate(missing[:3]):

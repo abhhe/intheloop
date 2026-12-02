@@ -2,16 +2,25 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { authApi, getStoredToken, profileApi, setStoredToken } from "@/lib/api-client";
+import {
+  DEMO_PROFILE,
+  DEMO_USER,
+  isDemoModeEnabled,
+  setDemoModeEnabled,
+} from "@/lib/demo-fallback";
 import type { FullProfile, User } from "@/types/careeros";
 
 interface AuthContextValue {
   user: User | null;
   profile: FullProfile | null;
   loading: boolean;
+  demoMode: boolean;
   login: (email: string, password: string) => Promise<User>;
   register: (fullName: string, email: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<FullProfile | null>;
+  enterDemoMode: () => void;
+  exitDemoMode: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -20,8 +29,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<FullProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [demoMode, setDemoMode] = useState(false);
 
   const refreshProfile = useCallback(async () => {
+    if (isDemoModeEnabled()) {
+      setDemoMode(true);
+      setUser(DEMO_USER);
+      setProfile(DEMO_PROFILE);
+      return DEMO_PROFILE;
+    }
     const token = getStoredToken();
     if (!token) {
       setUser(null);
@@ -50,9 +66,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     (async () => {
-      const token = getStoredToken();
-      if (token && active) {
-        await refreshProfile();
+      if (isDemoModeEnabled() && active) {
+        setDemoMode(true);
+        setUser(DEMO_USER);
+        setProfile(DEMO_PROFILE);
+      } else {
+        const token = getStoredToken();
+        if (token && active) {
+          await refreshProfile();
+        }
       }
       if (active) setLoading(false);
     })();
@@ -61,8 +83,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refreshProfile]);
 
+  const enterDemoMode = useCallback(() => {
+    setDemoModeEnabled(true);
+    setDemoMode(true);
+    setUser(DEMO_USER);
+    setProfile(DEMO_PROFILE);
+  }, []);
+
+  const exitDemoMode = useCallback(() => {
+    setDemoModeEnabled(false);
+    setDemoMode(false);
+    setStoredToken(null);
+    setUser(null);
+    setProfile(null);
+  }, []);
+
   const login = useCallback(
     async (email: string, password: string) => {
+      setDemoModeEnabled(false);
+      setDemoMode(false);
       const res = await authApi.login({ email, password });
       setStoredToken(res.access_token);
       setUser(res.user);
@@ -74,6 +113,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const register = useCallback(
     async (fullName: string, email: string, password: string) => {
+      setDemoModeEnabled(false);
+      setDemoMode(false);
       const res = await authApi.register({ full_name: fullName, email, password });
       setStoredToken(res.access_token);
       setUser(res.user);
@@ -85,12 +126,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      if (getStoredToken()) {
+      if (!isDemoModeEnabled() && getStoredToken()) {
         await authApi.logout();
       }
     } catch {
       // Clear local session even if server logout fails
     } finally {
+      setDemoModeEnabled(false);
+      setDemoMode(false);
       setStoredToken(null);
       setUser(null);
       setProfile(null);
@@ -99,7 +142,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, profile, loading, login, register, logout, refreshProfile }}
+      value={{
+        user,
+        profile,
+        loading,
+        demoMode,
+        login,
+        register,
+        logout,
+        refreshProfile,
+        enterDemoMode,
+        exitDemoMode,
+      }}
     >
       {children}
     </AuthContext.Provider>

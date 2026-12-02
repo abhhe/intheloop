@@ -1,7 +1,7 @@
 import re
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.database import get_db
 from app.core.security import get_current_user
@@ -104,7 +104,10 @@ def recommend_projects(
 ):
     student_skills = {
         ss.skill.name.lower(): ss.skill.name
-        for ss in db.query(StudentSkill).filter(StudentSkill.user_id == current_user.id).all()
+        for ss in db.query(StudentSkill)
+        .options(joinedload(StudentSkill.skill))
+        .filter(StudentSkill.user_id == current_user.id)
+        .all()
         if ss.skill is not None
     }
     interests = [
@@ -209,7 +212,11 @@ def list_projects(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    query = db.query(Project).filter(Project.user_id == current_user.id)
+    query = (
+        db.query(Project)
+        .options(selectinload(Project.project_skills).joinedload(ProjectSkill.skill))
+        .filter(Project.user_id == current_user.id)
+    )
     if public_only:
         query = query.filter(Project.is_public.is_(True), Project.status == "completed")
     rows = query.order_by(Project.updated_at.desc()).all()

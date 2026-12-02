@@ -12,7 +12,7 @@ import { ErrorBanner } from "@/components/ui/States";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, enterDemoMode } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -84,6 +84,20 @@ export default function LoginPage() {
               Sign In
             </Button>
           </form>
+
+          <div className="mt-4 pt-4 border-t border-slate-100">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={() => {
+                enterDemoMode();
+                router.push("/dashboard");
+              }}
+            >
+              Launch Offline Demo Mode (No Backend Needed)
+            </Button>
+          </div>
 
           <p className="mt-5 text-center text-sm text-slate-600">
             New to CareerOS?{" "}

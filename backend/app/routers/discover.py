@@ -1,50 +1,25 @@
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.entities import CareerGoal, CareerInterest, StudentSkill, User
 from app.schemas.modules import DiscoverAnalysisOut, RoleMatchOut
+from app.services.matching_service import ROLE_COMPETENCY_CATALOG, compute_skill_match
 
 router = APIRouter(prefix="/api/v1/discover", tags=["Discover"])
-
-# Transparent, deterministic reference competency matrix (not AI-fabricated).
-ROLE_COMPETENCY_CATALOG: list[dict] = [
-    {
-        "role": "AI/ML Engineer",
-        "category": "AI / Machine Learning",
-        "required_skills": ["Python", "NumPy", "Pandas", "Linear Algebra", "Scikit-learn", "DSA"],
-    },
-    {
-        "role": "Software Engineer",
-        "category": "Software Engineering",
-        "required_skills": ["Python", "C", "DSA", "SQL", "Git", "System Design"],
-    },
-    {
-        "role": "Full-Stack Developer",
-        "category": "Full-Stack Web Development",
-        "required_skills": ["TypeScript", "React", "Next.js", "SQL", "REST APIs", "Git"],
-    },
-    {
-        "role": "Backend Engineer",
-        "category": "Backend & Cloud Systems",
-        "required_skills": ["Python", "FastAPI", "SQL", "Docker", "REST APIs", "Git"],
-    },
-    {
-        "role": "Data Scientist",
-        "category": "Data Science & Analytics",
-        "required_skills": ["Python", "SQL", "Pandas", "Statistics", "Data Visualization"],
-    },
-]
 
 
 @router.get("/analysis", response_model=DiscoverAnalysisOut)
 def get_discover_analysis(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-):
+) -> DiscoverAnalysisOut:
     student_skills_rows = (
-        db.query(StudentSkill).filter(StudentSkill.user_id == current_user.id).all()
+        db.query(StudentSkill)
+        .options(joinedload(StudentSkill.skill))
+        .filter(StudentSkill.user_id == current_user.id)
+        .all()
     )
     student_skill_names = [ss.skill.name for ss in student_skills_rows if ss.skill is not None]
     skill_lower_set = {name.lower() for name in student_skill_names}
@@ -67,9 +42,7 @@ def get_discover_analysis(
     roles_out: list[RoleMatchOut] = []
     for entry in ROLE_COMPETENCY_CATALOG:
         reqs: list[str] = entry["required_skills"]
-        matched = [s for s in reqs if s.lower() in skill_lower_set]
-        missing = [s for s in reqs if s.lower() not in skill_lower_set]
-        match_pct = round((len(matched) / len(reqs)) * 100) if reqs else 0
+        matched, missing, match_pct = compute_skill_match(reqs, skill_lower_set)
         cat_tokens = [t.strip().lower() for t in entry["category"].split("/")]
         interest_aligned = any(tok in interests_lower for tok in cat_tokens if len(tok) > 2)
 

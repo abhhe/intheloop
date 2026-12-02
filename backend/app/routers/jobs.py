@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.database import get_db
 from app.core.security import get_current_user
@@ -9,6 +9,7 @@ from app.models.entities import (
     Opportunity,
     OpportunityApplication,
     Project,
+    ProjectSkill,
     StudentSkill,
     User,
 )
@@ -20,6 +21,7 @@ from app.schemas.task3 import (
     JobApplicationUpdate,
     JobListingOut,
 )
+from app.services.matching_service import compute_skill_match
 from app.services.profile_service import log_activity
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["Internships & Jobs"])
@@ -85,10 +87,18 @@ def list_jobs_and_internships(
     # Gather student's actual skills, project skills, and learning topics
     student_skills = {
         ss.skill.name.lower()
-        for ss in db.query(StudentSkill).filter(StudentSkill.user_id == current_user.id).all()
+        for ss in db.query(StudentSkill)
+        .options(joinedload(StudentSkill.skill))
+        .filter(StudentSkill.user_id == current_user.id)
+        .all()
         if ss.skill is not None
     }
-    for proj in db.query(Project).filter(Project.user_id == current_user.id).all():
+    for proj in (
+        db.query(Project)
+        .options(selectinload(Project.project_skills).joinedload(ProjectSkill.skill))
+        .filter(Project.user_id == current_user.id)
+        .all()
+    ):
         for ps in proj.project_skills:
             if ps.skill:
                 student_skills.add(ps.skill.name.lower())
@@ -111,9 +121,7 @@ def list_jobs_and_internships(
     results: list[JobListingOut] = []
     for opp in opportunities:
         req_skills = _parse_skills(opp.required_skills)
-        matched = [s for s in req_skills if s.lower() in student_skills or s.lower() in learning_text]
-        missing = [s for s in req_skills if s not in matched]
-        match_score = round((len(matched) / len(req_skills)) * 100) if req_skills else 0
+        matched, missing, match_score = compute_skill_match(req_skills, student_skills, learning_text)
 
         if not req_skills:
             explanation = "No specific technical skills listed; review eligibility summary before applying."
@@ -169,9 +177,10 @@ def list_jobs_and_internships(
 def list_applications(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-):
+) -> list[JobApplicationOut]:
     rows = (
         db.query(OpportunityApplication)
+        .options(joinedload(OpportunityApplication.opportunity))
         .filter(OpportunityApplication.user_id == current_user.id)
         .order_by(OpportunityApplication.updated_at.desc())
         .all()

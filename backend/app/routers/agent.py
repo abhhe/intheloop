@@ -6,6 +6,7 @@ from app.ai.context_builder import build_student_context
 from app.ai.engine import compute_next_best_action, generate_agent_reply
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.rate_limit import ai_chat_rate_limiter
 from app.core.security import get_current_user
 from app.models.entities import AIConversationHistory, User
 from app.schemas.task4 import (
@@ -80,7 +81,7 @@ def get_chat_history(
     return [_serialize_history(r) for r in rows]
 
 
-@router.post("/chat", response_model=AgentChatResponse)
+@router.post("/chat", response_model=AgentChatResponse, dependencies=[Depends(ai_chat_rate_limiter)])
 def chat_with_agent(
     payload: AgentChatRequest,
     current_user: User = Depends(get_current_user),

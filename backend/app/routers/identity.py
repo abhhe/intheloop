@@ -9,7 +9,7 @@ import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from pypdf import PdfReader
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
 from app.core.database import get_db
@@ -23,13 +23,13 @@ from app.models.entities import (
     StudentSkill,
     User,
 )
-from app.routers.discover import ROLE_COMPETENCY_CATALOG
 from app.schemas.task2 import (
     LinkedInGuidanceOut,
     LinkedInUpdateRequest,
     ResumeAnalysisResult,
     ResumeOut,
 )
+from app.services.matching_service import find_role_entry
 from app.services.profile_service import _refresh_readiness, log_activity
 
 router = APIRouter(prefix="/api/v1/identity", tags=["Professional Identity"])
@@ -76,9 +76,10 @@ def _serialize_resume(resume: Resume) -> ResumeOut:
 def list_resumes(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-):
+) -> list[ResumeOut]:
     rows = (
         db.query(Resume)
+        .options(selectinload(Resume.analyses))
         .filter(Resume.user_id == current_user.id)
         .order_by(Resume.created_at.desc())
         .all()
@@ -111,6 +112,16 @@ async def upload_resume(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="File size exceeds the 2 MB limit.",
+        )
+    if ext == ".pdf" and not raw_bytes.lstrip().startswith(b"%PDF-"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid PDF file content. Please upload a genuine PDF document.",
+        )
+    if ext in {".txt", ".md"} and b"\x00" in raw_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Binary content is not allowed in text or markdown resumes.",
         )
 
     safe_stem = re.sub(r"[^A-Za-z0-9_.-]", "_", Path(original_name).stem)[:60] or "resume"
@@ -304,10 +315,7 @@ def analyze_resume(
     )
     target_role = active_goal.target_role if active_goal else None
 
-    role_entry = next(
-        (e for e in ROLE_COMPETENCY_CATALOG if target_role and e["role"].lower() == target_role.lower()),
-        ROLE_COMPETENCY_CATALOG[0],
-    )
+    role_entry = find_role_entry(target_role)
     matched_role_skills = [s for s in role_entry["required_skills"] if s.lower() in lowered]
     missing_role_skills = [s for s in role_entry["required_skills"] if s.lower() not in lowered]
 

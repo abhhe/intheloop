@@ -779,3 +779,54 @@ def test_task5_complete_10_step_student_journey(client: TestClient):
     assert dash["stats"]["projects_count"] == 1
     assert dash["stats"]["saved_opportunities_count"] == 1
     assert len(client.get("/api/v1/agent/history", headers=re_headers).json()) == 2
+
+
+def test_security_hardening_magic_bytes_prod_secret_rate_limit_and_health(client: TestClient):
+    from pydantic import ValidationError
+    from app.core.config import DEV_JWT_PLACEHOLDER, Settings
+    from app.core.rate_limit import SlidingWindowRateLimiter
+
+    # 1. Production JWT placeholder rejected
+    with pytest.raises(ValidationError):
+        Settings(ENVIRONMENT="production", JWT_SECRET_KEY=DEV_JWT_PLACEHOLDER, _env_file=None)
+
+    # 2. Rate limiter enforces 429 after max requests
+    limiter = SlidingWindowRateLimiter(max_requests=2, window_seconds=60, scope="test")
+    class DummyClient:
+        host = "10.0.0.1"
+    class DummyReq:
+        client = DummyClient()
+    limiter(DummyReq())
+    limiter(DummyReq())
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as exc_info:
+        limiter(DummyReq())
+    assert exc_info.value.status_code == 429
+
+    # 3. Spoofed PDF & binary text upload rejected
+    login_a = client.post(
+        "/api/v1/auth/login",
+        json={"email": "aarav@college.edu", "password": "NewPassword123!"},
+    )
+    headers_a = {"Authorization": f"Bearer {login_a.json()['access_token']}"}
+
+    spoofed_pdf = client.post(
+        "/api/v1/identity/resumes/upload",
+        files={"file": ("spoofed.pdf", b"not-a-real-pdf-header", "application/pdf")},
+        data={"title": "Fake PDF"},
+        headers=headers_a,
+    )
+    assert spoofed_pdf.status_code == 400
+
+    binary_txt = client.post(
+        "/api/v1/identity/resumes/upload",
+        files={"file": ("binary.txt", b"hello\x00world", "text/plain")},
+        data={"title": "Binary Text"},
+        headers=headers_a,
+    )
+    assert binary_txt.status_code == 400
+
+    # 4. Opportunities search filter
+    opp_search = client.get("/api/v1/opportunities?q=nonexistent_opp_xyz", headers=headers_a)
+    assert opp_search.status_code == 200
+    assert opp_search.json() == []
