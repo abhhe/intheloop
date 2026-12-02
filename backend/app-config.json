@@ -1,0 +1,7 @@
+{
+  "command": "python -m app.main",
+  "build_path": ".",
+  "stack": "python_3_12",
+  "memory": 512,
+  "scripts": {}
+}

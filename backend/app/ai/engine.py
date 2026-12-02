@@ -255,7 +255,10 @@ def generate_agent_reply(user_message: str, ctx: dict) -> tuple[str, list[AgentA
             from google import genai
             from google.genai import types
 
-            client = genai.Client(api_key=settings.GEMINI_API_KEY)
+            client = genai.Client(
+                api_key=settings.GEMINI_API_KEY,
+                http_options=types.HttpOptions(timeout=18000),
+            )
             system_instruction = (
                 "You are the CareerOS AI Career Agent for college students. "
                 "STRICT RULES: Only use facts present in the provided student_context JSON. "

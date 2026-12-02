@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, status
@@ -16,12 +17,11 @@ settings = get_settings()
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
     ensure_schema_updates()
-    if settings.ENVIRONMENT == "development":
-        db = SessionLocal()
-        try:
-            seed_demo_catalog(db)
-        finally:
-            db.close()
+    db = SessionLocal()
+    try:
+        seed_demo_catalog(db)
+    finally:
+        db.close()
     yield
 
 
@@ -66,3 +66,10 @@ app.include_router(projects.router)
 app.include_router(identity.router)
 app.include_router(jobs.router)
 app.include_router(agent.router)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    port = int(os.environ.get("X_ZOHO_CATALYST_LISTEN_PORT", os.environ.get("PORT", 9000)))
+    uvicorn.run("app.main:app", host="0.0.0.0", port=port)

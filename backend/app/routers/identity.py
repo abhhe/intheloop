@@ -5,11 +5,13 @@ import re
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+import httpx
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from pypdf import PdfReader
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.entities import (
@@ -112,14 +114,45 @@ async def upload_resume(
         )
 
     safe_stem = re.sub(r"[^A-Za-z0-9_.-]", "_", Path(original_name).stem)[:60] or "resume"
-    user_dir = (UPLOAD_ROOT / str(current_user.id)).resolve()
-    user_dir.mkdir(parents=True, exist_ok=True)
     stored_filename = f"{uuid.uuid4().hex}_{safe_stem}{ext}"
-    dest_path = (user_dir / stored_filename).resolve()
-    if not str(dest_path).startswith(str(UPLOAD_ROOT.resolve())):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid file path.")
+    settings = get_settings()
 
-    dest_path.write_bytes(raw_bytes)
+    if settings.SUPABASE_URL and settings.SUPABASE_SERVICE_ROLE_KEY:
+        bucket = settings.SUPABASE_RESUME_BUCKET
+        object_key = f"{current_user.id}/{stored_filename}"
+        upload_url = f"{settings.SUPABASE_URL.rstrip('/')}/storage/v1/object/{bucket}/{object_key}"
+        try:
+            resp = httpx.post(
+                upload_url,
+                headers={
+                    "Authorization": f"Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}",
+                    "apikey": settings.SUPABASE_SERVICE_ROLE_KEY,
+                    "Content-Type": file.content_type or "application/octet-stream",
+                    "x-upsert": "true",
+                },
+                content=raw_bytes,
+                timeout=15.0,
+            )
+            if resp.status_code not in {200, 201}:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="Failed to store resume in cloud storage.",
+                )
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Cloud storage is temporarily unreachable.",
+            ) from exc
+        storage_location = f"supabase://{bucket}/{object_key}"
+    else:
+        user_dir = (UPLOAD_ROOT / str(current_user.id)).resolve()
+        user_dir.mkdir(parents=True, exist_ok=True)
+        dest_path = (user_dir / stored_filename).resolve()
+        if not str(dest_path).startswith(str(UPLOAD_ROOT.resolve())):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid file path.")
+        dest_path.write_bytes(raw_bytes)
+        storage_location = str(dest_path)
+
     extracted = _extract_text_from_bytes(ext, raw_bytes)
 
     resume = Resume(
@@ -128,7 +161,7 @@ async def upload_resume(
         file_name=original_name[:255],
         content_type=file.content_type or "application/octet-stream",
         file_size=len(raw_bytes),
-        storage_path=str(dest_path),
+        storage_path=storage_location,
         extracted_text=extracted,
         is_primary=True,
     )
@@ -152,6 +185,42 @@ def download_resume(
     )
     if not resume or not resume.storage_path:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume not found.")
+
+    if resume.storage_path.startswith("supabase://"):
+        settings = get_settings()
+        if not settings.SUPABASE_URL or not settings.SUPABASE_SERVICE_ROLE_KEY:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Cloud storage credentials are not configured.",
+            )
+        bucket_and_key = resume.storage_path.removeprefix("supabase://")
+        dl_url = f"{settings.SUPABASE_URL.rstrip('/')}/storage/v1/object/{bucket_and_key}"
+        try:
+            resp = httpx.get(
+                dl_url,
+                headers={
+                    "Authorization": f"Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}",
+                    "apikey": settings.SUPABASE_SERVICE_ROLE_KEY,
+                },
+                timeout=15.0,
+            )
+            if resp.status_code != 200:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Stored resume file not found in cloud storage.",
+                )
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Cloud storage is temporarily unreachable.",
+            ) from exc
+
+        safe_download_name = Path(resume.file_name or "resume.pdf").name
+        return Response(
+            content=resp.content,
+            media_type=resume.content_type or "application/octet-stream",
+            headers={"Content-Disposition": f'attachment; filename="{safe_download_name}"'},
+        )
 
     file_path = Path(resume.storage_path).resolve()
     if not file_path.exists():
@@ -178,7 +247,23 @@ def delete_resume(
     if not resume:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume not found.")
 
-    if resume.storage_path and os.path.exists(resume.storage_path):
+    if resume.storage_path and resume.storage_path.startswith("supabase://"):
+        settings = get_settings()
+        if settings.SUPABASE_URL and settings.SUPABASE_SERVICE_ROLE_KEY:
+            bucket_and_key = resume.storage_path.removeprefix("supabase://")
+            del_url = f"{settings.SUPABASE_URL.rstrip('/')}/storage/v1/object/{bucket_and_key}"
+            try:
+                httpx.delete(
+                    del_url,
+                    headers={
+                        "Authorization": f"Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}",
+                        "apikey": settings.SUPABASE_SERVICE_ROLE_KEY,
+                    },
+                    timeout=10.0,
+                )
+            except httpx.HTTPError:
+                pass
+    elif resume.storage_path and os.path.exists(resume.storage_path):
         try:
             os.remove(resume.storage_path)
         except OSError:
